@@ -11,7 +11,7 @@ This project implements a Simple-As-Possible-1 computer using Verilog. Each comp
 - [x] Program Counter
 - [x] Memory Address Register
 - [x] Instruction Register
-- [ ] RAM
+- [x] RAM
 - [ ] ALU
 - [ ] Output Register
 - [ ] Control Unit
