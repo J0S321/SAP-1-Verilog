@@ -12,10 +12,10 @@ This project implements a Simple-As-Possible-1 computer using Verilog. Each comp
 - [x] Memory Address Register
 - [x] Instruction Register
 - [x] RAM
-- [ ] ALU
-- [ ] Output Register
-- [ ] Control Unit
-- [ ] Top-Level Integration
+- [x] ALU
+- [x] Output Register
+- [x] Control Unit
+- [x] Top-Level Integration
 
 # Project Structure
 - `src/` - Verilog Modules
@@ -163,7 +163,7 @@ When `write_enable` is asserted, the current `data_in` value overwrites the sele
 `data_in` - The 8-bit value that will be written into memory. 
 `out` - Displays the 8-bit value currently stored at the selected address. 
 
-# Testbench 
+#### Testbench 
 
 The testbench verifies that: 
 
@@ -174,3 +174,158 @@ The testbench verifies that:
 
 #### Waveform
 ![RAM](images/Ram_waveform.png)
+
+### ALU
+ALU stands for Arithmetic Logic Unit. It is responsible for performing arithmetic and logic operations inside a computer. This SAP-1 only performs addition and subtraction on two 8-bit values. 
+
+The `subtractor` control signal selects whether the module will perform addition or subtraction. Subtraction is implemented by using two's-complement: 
+
+`A - B = A + (~B) + 1`
+
+When `subtractor` is asserted, every bit of `b` is inverted and `1` is added through the first full adder's carry input. 
+
+The ALU is built using eight full adders connected in a ripple-carry structure. Each full adder passes the carry output into the carry input of the next full adder. 
+
+#### Ports
+`a` and `b` - The two 8-bit values used in the operation.
+`subtractor` - Select the operation. When it's `0`, the ALU performs addition. When it is asserted, then the ALU performs subtraction.
+`results` - The 8-bit result of the selected operation.
+`carry_bit` - The final carry output from the most significant full adder. During subtraction, a value of `1` generally means there was no borrowing that happened, while a `0` means a borrow occurred.
+`zero_bit` - Asserted when the entire result is equal to zero. 
+
+#### Testbench
+
+The testbench verifies that: 
+
+- The ALU can correctly add two 8-bit values.
+- The ALU can correctly subtract two 8-bit values. 
+- The `carry_bit` and `zero_bit` flags respond correctly. 
+- Subtracting a larger value from a smaller produces the correct 8-bit two's-complement result. 
+
+#### Waveform
+![ALU](images/Alu_waveform.png)
+
+### Output Register
+The output register takes an 8-bit value from the bus and stores it when `load_enable` is asserted during the positive edge of the clock. The stored value is then sent through `out` to the binary display 
+
+#### Ports
+`clk` - Controls when the output register updates.
+`rst` - Clears the stored output to `00000000` on the next positive clock edge. 
+`load_enable` - When asserted, allows the register to store the value from `data` on the next positive clock edge. 
+`data` - 8-bit values coming from the system bus. 
+`out` - The stored 8-bit value sent to the binary display. 
+
+#### Testbench
+
+The testbench verifies that:
+
+- When `rst` is asserted, `out` becomes zero on the next positive clock edge. 
+- When `load_enable` is asserted, the register stores the value from `data`. 
+- When `load_enable` is not asserted the register holds its previous value. 
+- The register can be reset again after storing multiple values. 
+
+#### Waveform
+![Output Register](images/Output_register_waveform.png)
+
+### Control Unit. 
+This was a really interesting and fun module to create because it felt like building with LEGO blocks and figuring out which control signals need to be enabled during each clock step. 
+
+The control unit coordinates the SAP-1 computer by generating the signals that control when register load values, when components output values onto the bus, when the program counter increments, and whether the ALU performs addition or subtraction.
+
+It divides each instruction into multiple microsteps since the entire instruction cannot be executed during a single clock cycle. 
+
+#### Ports
+`clk` - Controls when the microstep counter increments. 
+`rst` - Resets the microstep counter and clears all the control outputs. 
+`opcode` - The 4-bit instruction opcode that is used to determine which execution step should happen. 
+`pc_count_enable` - Allows the Program Counter to increment. 
+`pc_output_enable` - Allows the Program Counter to place its current address onto the bus. 
+`ram_output_enable` - Allows the RAM to place the value from the selected memory address onto the bus. 
+`ir_output_enable` - Allows the operand from the Instruction Register to be placed onto the bus.
+`accumulator_output_enable` - Allows the ALU result onto the bus.
+`mar_load_enable` - Allows the Memory Address Register to load an address from the bus.
+`ir_load_enable` - Allows the Instruction Register to load an instruction from the bus. 
+`accumulator_load_enable` - Allows Register A to load a value from the bus. 
+`b_load_enable` - Allows Register B to load a value from the bus.
+`subtractor` - Selects subtraction mode in the ALU.
+`output_reg_load_enable` - Allows the Output Register to load a value from the bus.
+`halt` - Stops the control unit from continuing until `rst` is asserted. 
+
+#### Instruction Steps
+
+All instructions begin with the same two fetch steps: 
+
+- The Program Counter places the current instruction address onto the bus, and the MAR loads it. 
+- RAM outputs the instruction stored at the MAR address onto the bus. The Instruction Register loads it, and the Program Counter increments and points to the next instruction. 
+
+The remaining steps depend on the opcode:
+- `LDA` loads a value from RAM and puts it on the bus, so Register A loads it.
+- `ADD` loads a value from RAM and puts it on the bus. Register B then loads that value. ALU does the calculation and outputs it onto the bus, then Register A loads it. 
+- `SUB` loads a value from RAM and puts it on the bus. Register B loads that value. ALU does the computation and outputs the result onto the bus, then Register A saves that value from the bus. 
+- `OUT` loads Register A value onto the bus and then Output Register saves that value. 
+- `HLT` asserts the halt signal and prevents the microsteps from increasing until reset. 
+
+#### Testbench
+
+The testbench verifies that: 
+
+- Reset returns the control unit to the first microstep and clears the control signal.
+- Every instruction begins with the correct fetch-cycle. 
+- `LDA`, `ADD`, and `SUB` transfer the operand address from the Instruction Register into the MAR. 
+- `LDA` enables RAM output and Register A loading. 
+- `ADD` and `SUB` enable RAM output and Register B loading. 
+- `ADD` enables the ALU output and loads the result into Register A. 
+- `SUB` enables subtraction, enables the ALU output, and loads the result into Register A. 
+- `OUT` enables Register A output and loads the value into the Output Register. 
+- `HLT` asserts the halt signal and prevents the microstep counter from advancing until `rst` is asserted. 
+
+#### Waveform
+![Control Unit](images/Control_unit_waveform.png)
+
+### SAP 1 Computer
+This was an extremely fun project, and it taught me a lot about CPU architecture and how individual components combine to create a complete system. 
+
+The top-level module connects all of the SAP-1 components through a shared 8-bit bus. Together, the modules can load values from RAM into Register A, add and subtract values, transfer the result into the Output Register, and halt this computer. 
+
+#### Ports
+`clk` - Synchronizes the modules and controls when registers and the control-unit microstep update. 
+`rst` - Resets the Program Counter, registers, Output Register, and Control Unit to their initial states. 
+`output_value` - Displays the value currently stored in the Output Register.
+`halt` - Indicates that the computer has executed the `HLT` instruction and has stopped
+
+#### Testbench
+
+The testbench verifies that: 
+
+- The complete SAP-1 computer executes a program stored in RAM.
+- Reset returns the Program Counter, registers, Output Register, and Control Unit to their initial states. 
+- `LDA` correctly loads a value from RAM into Register A. 
+- `ADD` correctly adds a RAM value to Register A. 
+- `SUB` correctly subtracts a RA value from Register A. 
+- `OUT` Transfers the values from Register A into the output Register. 
+- `HLT` stops the Control Unit from continuing. 
+- After reset, the Program Counter returns to address `0`, causing the program to execute again. 
+
+The following program was stored in RAM:
+
+    ```verilog
+        memory[0] = 8'b0000_1010; // LDA address 10
+        memory[1] = 8'b0001_1011; // ADD address 11
+        memory[2] = 8'b0010_1100; // SUB address 12
+        memory[3] = 8'b1110_0000; // OUT
+        memory[4] = 8'b1111_0000; // HLT
+        memory[5] = 8'b0001_1100; // ADD address 12
+        memory[6] = 8'b1110_0000; // OUT
+        memory[7] = 8'b1010_1010; // NOTHING
+        memory[8] = 8'b0000_0110; // LDA 6
+        memory[9] = 8'b0011_0011; // NOTHING
+        memory[10] = 8'b0000_0101; // data value 5
+        memory[11] = 8'b0000_0011; // data value 3
+        memory[12] = 8'b0000_0001; // data value 1
+        memory[13] = 8'b0000_0010; // LDA 2
+        memory[14] = 8'b1111_0000; //HALT
+    ```
+Since the program HLT at line 5, it stopped advancing. Then rst was asserted, and PC went back to 0 thus repeating the program
+
+#### Waveform
+![Sap1 Computer](images/Sap1_computer_waveform.png)
